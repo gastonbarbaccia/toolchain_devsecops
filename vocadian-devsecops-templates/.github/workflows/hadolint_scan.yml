@@ -1,0 +1,200 @@
+name: Hadolint Dockerfile Lint
+
+on:
+  workflow_call:
+    secrets:
+      DOJO_HOST_URL:
+        required: true
+      DOJO_TOKEN:
+        required: true
+      DEFECTDOJO_PRODUCTID:
+        required: true
+        
+jobs:
+  hadolint:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # ---------------------------------------
+      # DESCARGAR HADOLINT EN ../
+      # ---------------------------------------
+      - name: Descargar Hadolint
+        run: |
+          cd ..
+          wget https://github.com/hadolint/hadolint/releases/download/v2.12.0/hadolint-Linux-x86_64 -O hadolint
+          chmod +x hadolint
+          mkdir -p hadolint-bin
+          mv hadolint hadolint-bin/
+          echo "$PWD/hadolint-bin" >> $GITHUB_PATH
+          cd -
+
+      # ---------------------------------------
+      # EJECUTAR HADOLINT SOBRE DOCKERFILE
+      # ---------------------------------------
+      - name: Ejecutar Hadolint
+        run: |
+          hadolint Dockerfile \
+            --format json > hadolint-report.json || true
+
+
+      # ---------------------------------------
+      # GUARDAR REPORTE COMO ARTIFACT
+      # ---------------------------------------
+      - name: Subir Reporte Hadolint
+        uses: actions/upload-artifact@v4
+        with:
+          name: hadolint-report
+          path: hadolint-report.json
+
+
+  hadolint_create_engagement:
+    name: Create engagement in DefectDojo - Hadolint
+    needs: hadolint
+    runs-on: ubuntu-latest
+    env:
+      DEFECTDOJO_URL: "${{ secrets.DOJO_HOST_URL }}"
+      DEFECTDOJO_TOKEN: "${{ secrets.DOJO_TOKEN }}"
+      DEFECTDOJO_ENGAGEMENT_PERIOD: 28
+      DEFECTDOJO_ENGAGEMENT_STATUS: "Not Started"
+      DEFECTDOJO_ENGAGEMENT_BUILD_SERVER: "null"
+      DEFECTDOJO_ENGAGEMENT_SOURCE_CODE_MANAGEMENT_SERVER: "null"
+      DEFECTDOJO_ENGAGEMENT_ORCHESTRATION_ENGINE: "null"
+      DEFECTDOJO_ENGAGEMENT_DEDUPLICATION_ON_ENGAGEMENT: "false"
+      DEFECTDOJO_ENGAGEMENT_THREAT_MODEL: "true"
+      DEFECTDOJO_ENGAGEMENT_API_TEST: "true"
+      DEFECTDOJO_ENGAGEMENT_PEN_TEST: "true"
+      DEFECTDOJO_ENGAGEMENT_CHECK_LIST: "true"
+      DEFECTDOJO_PRODUCTID: "${{ secrets.DEFECTDOJO_PRODUCTID }}"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl jq coreutils
+
+      - name: Set engagement dates
+        run: |
+            echo "TODAY=$(date +%Y-%m-%d)" >> $GITHUB_ENV
+            echo "ENDDAY=$(date -d '+28 days' +%Y-%m-%d)" >> $GITHUB_ENV
+
+      - name: Create engagement in DefectDojo
+        run: |
+          JSON_PAYLOAD=$(jq -n \
+            --arg name "Hadolint_#${{ github.run_id }}" \
+            --arg desc "${{ github.event.head_commit.message }}" \
+            --arg version "${{ github.ref_name }}" \
+            --arg today "$TODAY" \
+            --arg endday "$ENDDAY" \
+            --arg status "$DEFECTDOJO_ENGAGEMENT_STATUS" \
+            --arg tracker "https://github.com/${{ github.repository }}" \
+            --arg build_id "${{ github.run_id }}" \
+            --arg commit "${{ github.sha }}" \
+            --arg branch "${{ github.ref_name }}" \
+            --arg scm "https://github.com/${{ github.repository }}" \
+            --argjson threat_model "$DEFECTDOJO_ENGAGEMENT_THREAT_MODEL" \
+            --argjson api_test "$DEFECTDOJO_ENGAGEMENT_API_TEST" \
+            --argjson pen_test "$DEFECTDOJO_ENGAGEMENT_PEN_TEST" \
+            --argjson check_list "$DEFECTDOJO_ENGAGEMENT_CHECK_LIST" \
+            --argjson dedup "$DEFECTDOJO_ENGAGEMENT_DEDUPLICATION_ON_ENGAGEMENT" \
+            --argjson product "$DEFECTDOJO_PRODUCTID" \
+            '{
+              tags: ["GitHub_Actions"],
+              name: $name,
+              description: $desc,
+              version: $version,
+              first_contacted: $today,
+              target_start: $today,
+              target_end: $endday,
+              reason: "Automated engagement",
+              tracker: $tracker,
+              test_strategy: null,
+              threat_model: $threat_model,
+              api_test: $api_test,
+              pen_test: $pen_test,
+              check_list: $check_list,
+              status: $status,
+              engagement_type: "CI/CD",
+              build_id: $build_id,
+              commit_hash: $commit,
+              branch_tag: $branch,
+              source_code_management_uri: $scm,
+              deduplication_on_engagement: $dedup,
+              product: $product,
+              build_server: null,
+              source_code_management_server: null,
+              orchestration_engine: null
+            }'
+          )
+      
+          echo "===== JSON PAYLOAD SENT ====="
+          echo "$JSON_PAYLOAD" | jq .
+      
+          curl --silent --show-error --location \
+            --request POST "${DEFECTDOJO_URL}/api/v2/engagements/" \
+            --header "Authorization: Token ${DEFECTDOJO_TOKEN}" \
+            --header "Content-Type: application/json" \
+            --data "$JSON_PAYLOAD" \
+            -o id.json
+      
+          echo "===== RESPONSE FROM DEFECTDOJO ====="
+          cat id.json | jq .
+      
+          ENGAGEMENT_ID=$(jq -r '.id' id.json)
+          echo "DEFECTDOJO_ENGAGEMENTID=${ENGAGEMENT_ID}" >> defectdojo1.env
+          echo "DEFECTDOJO_ENGAGEMENTID=${ENGAGEMENT_ID}"
+
+
+  hadolint_import_results:
+    name: Publish Hadolint Scan in DefectDojo
+    runs-on: ubuntu-latest
+    needs: hadolint_create_engagement
+    env:
+      DEFECTDOJO_URL: "${{ secrets.DOJO_HOST_URL }}"
+      DEFECTDOJO_TOKEN: "${{ secrets.DOJO_TOKEN }}"
+      DEFECTDOJO_SCAN_MINIMUM_SEVERITY: "Info"
+      DEFECTDOJO_SCAN_ACTIVE: "true"
+      DEFECTDOJO_SCAN_VERIFIED: "false"
+      DEFECTDOJO_SCAN_CLOSE_OLD_FINDINGS: "true"
+      DEFECTDOJO_SCAN_PUSH_TO_JIRA: "false"
+      DEFECTDOJO_SCAN_ENVIRONMENT: "Default"
+      DEFECTDOJO_SCAN_TEST_TYPE: "Hadolint Dockerfile check"
+      DEFECTDOJO_PRODUCT_TYPE: "Github Actions"
+      DEFECTDOJO_PRODUCT_NAME: ${{ github.event.repository.name }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Hadolint results artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: hadolint-report # El nombre del artefacto que subiste
+
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y curl
+
+      - name: Set scan date
+        run: |
+            echo "TODAY=$(date +%Y-%m-%d)" >> $GITHUB_ENV
+
+      - name: Upload Report to DefectDojo
+        run: |
+          curl -X POST "${DEFECTDOJO_URL}/api/v2/import-scan/" \
+          -H "accept: application/json" \
+          -H "Content-Type: multipart/form-data" \
+          -H "Authorization: Token ${DEFECTDOJO_TOKEN}" \
+          -F "scan_date=${TODAY}" \
+          -F "minimum_severity=${DEFECTDOJO_SCAN_MINIMUM_SEVERITY}" \
+          -F "active=${DEFECTDOJO_SCAN_ACTIVE}" \
+          -F "verified=${DEFECTDOJO_SCAN_VERIFIED}" \
+          -F "scan_type=${DEFECTDOJO_SCAN_TEST_TYPE}" \
+          -F "product_name=${DEFECTDOJO_PRODUCT_NAME}" \
+          -F "file=@hadolint-report.json;type=application/json" \
+          -F "engagement_name=Hadolint_#${{ github.run_id }}" \
+          -F "close_old_findings=${DEFECTDOJO_SCAN_CLOSE_OLD_FINDINGS}" \
+          -F "push_to_jira=${DEFECTDOJO_SCAN_PUSH_TO_JIRA}"

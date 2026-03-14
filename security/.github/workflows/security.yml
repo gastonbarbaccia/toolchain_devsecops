@@ -1,0 +1,51 @@
+
+      DOJO_HOST_URL: ${{ secrets.DOJO_HOST_URL }}
+      DOJO_TOKEN: ${{ secrets.DOJO_TOKEN }}
+      DEFECTDOJO_PRODUCTID: ${{ secrets.DEFECTDOJO_PRODUCTID }}
+    
+  dependecy_check:
+    uses: VocadianAI/vocadian-devsecops-templates/.github/workflows/dependencycheck_scan.yml@main
+    secrets:
+      NVD_KEY: ${{ secrets.NVD_API_KEY }}
+      DOJO_HOST_URL: ${{ secrets.DOJO_HOST_URL }}
+      DOJO_TOKEN: ${{ secrets.DOJO_TOKEN }}
+      DEFECTDOJO_PRODUCTID: ${{ secrets.DEFECTDOJO_PRODUCTID }}
+
+  hadolint:
+    uses: VocadianAI/vocadian-devsecops-templates/.github/workflows/hadolint_scan.yml@main
+    secrets:
+      DOJO_HOST_URL: ${{ secrets.DOJO_HOST_URL }}
+      DOJO_TOKEN: ${{ secrets.DOJO_TOKEN }}
+      DEFECTDOJO_PRODUCTID: ${{ secrets.DEFECTDOJO_PRODUCTID }}
+
+  iac:
+    uses: VocadianAI/vocadian-devsecops-templates/.github/workflows/iac_scan.yml@main
+    secrets:
+      DOJO_HOST_URL: ${{ secrets.DOJO_HOST_URL }}
+      DOJO_TOKEN: ${{ secrets.DOJO_TOKEN }}
+      DEFECTDOJO_PRODUCTID: ${{ secrets.DEFECTDOJO_PRODUCTID }}
+
+  sonarscanner:
+    uses: VocadianAI/vocadian-devsecops-templates/.github/workflows/sonarqube_scan.yml@main
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      DOJO_HOST_URL: ${{ secrets.DOJO_HOST_URL }}
+      DOJO_TOKEN: ${{ secrets.DOJO_TOKEN }}
+      DEFECTDOJO_PRODUCTID: ${{ secrets.DEFECTDOJO_PRODUCTID }}
+    with:
+      REPOSITORY: ${{ github.event.repository.name }}
+       
+  mobfscan:
+    uses: VocadianAI/vocadian-devsecops-templates/.github/workflows/mobfscan.yml@main
+    secrets:
+      DOJO_HOST_URL: ${{ secrets.DOJO_HOST_URL }}
+      DOJO_TOKEN: ${{ secrets.DOJO_TOKEN }}
+      DEFECTDOJO_PRODUCTID: ${{ secrets.DEFECTDOJO_PRODUCTID }}
+
+  owasp_zap:
+    uses: VocadianAI/vocadian-devsecops-templates/.github/workflows/owasp_zap_scan.yml@main
+    secrets:
+      HOST: ${{ secrets.HOST_TARGET }}
+      DOJO_HOST_URL: ${{ secrets.DOJO_HOST_URL }}
+      DOJO_TOKEN: ${{ secrets.DOJO_TOKEN }}
+      DEFECTDOJO_PRODUCTID: ${{ secrets.DEFECTDOJO_PRODUCTID }}
